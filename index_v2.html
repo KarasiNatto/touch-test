@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>单手点击精确度测试报告</title>
+    <style>
+        body, html { 
+            margin: 0; padding: 0; width: 100%; height: 100%; 
+            overflow: hidden; background-color: #1a1a1a; font-family: -apple-system, sans-serif;
+        }
+        #test-area { position: relative; width: 100vw; height: 100vh; background-color: #f0f2f5; }
+        .target {
+            position: absolute; width: 44px; height: 44px;
+            background-color: #007AFF; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            color: white; font-weight: bold; font-size: 10px;
+            touch-action: none; z-index: 10; box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+        }
+        #info {
+            position: fixed; top: 15px; left: 15px;
+            background: rgba(0,0,0,0.7); color: white;
+            padding: 10px 15px; border-radius: 20px; font-size: 14px; pointer-events: none; z-index: 20;
+        }
+        #done-ui {
+            display: none; position: fixed; inset: 0;
+            background: #f8f9fa; flex-direction: column;
+            align-items: center; padding: 20px; overflow-y: auto; z-index: 30;
+        }
+        #result-canvas {
+            background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            border-radius: 10px; margin-top: 10px; max-width: 95%; height: auto;
+        }
+        .stats-bar {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 90%; margin: 15px 0;
+        }
+        .stat-card {
+            background: white; padding: 10px; border-radius: 8px; text-align: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        .stat-card small { color: #666; font-size: 12px; }
+        .stat-card div { font-size: 18px; font-weight: bold; color: #007AFF; }
+        .controls { display: flex; gap: 10px; margin-bottom: 30px; }
+        button {
+            padding: 12px 24px; background: #007AFF; color: white;
+            border: none; border-radius: 25px; font-weight: bold; font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="info">测试进度: <span id="progress">0</span> / 30</div>
+<div id="test-area"></div>
+
+<div id="done-ui">
+    <h2 style="margin: 10px 0;">点击偏差可视化分析</h2>
+    
+    <div class="stats-bar">
+        <div class="stat-card">
+            <small>平均偏移</small>
+            <div id="avg-offset">0 px</div>
+        </div>
+        <div class="stat-card">
+            <small>平均用时</small>
+            <div id="avg-time">0 ms</div>
+        </div>
+    </div>
+
+    <canvas id="result-canvas"></canvas>
+
+    <div class="controls">
+        <button onclick="copyData()">复制 JSON</button>
+        <button onclick="location.reload()" style="background:#666;">重测</button>
+    </div>
+</div>
+
+<script>
+    const totalTrials = 30;
+    let currentTrial = 0;
+    let results = [];
+    let startTime;
+
+    function createTarget() {
+        if (currentTrial >= totalTrials) {
+            showResults();
+            return;
+        }
+        const target = document.createElement('div');
+        target.className = 'target';
+        target.innerText = '点我';
+        const maxX = window.innerWidth - 50;
+        const maxY = window.innerHeight - 50;
+        const x = Math.random() * maxX + 5;
+        const y = Math.random() * maxY + 5;
+        target.style.left = x + 'px';
+        target.style.top = y + 'px';
+        startTime = performance.now();
+
+        target.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const offset = Math.sqrt(Math.pow(touch.clientX - (x + 22), 2) + Math.pow(touch.clientY - (y + 22), 2));
+            results.push({
+                tx: x + 22, ty: y + 22,
+                px: touch.clientX, py: touch.clientY,
+                offset: offset,
+                time: performance.now() - startTime
+            });
+            target.remove();
+            currentTrial++;
+            document.getElementById('progress').innerText = currentTrial;
+            setTimeout(createTarget, 200);
+        });
+        document.getElementById('test-area').appendChild(target);
+    }
+
+    function showResults() {
+        document.getElementById('done-ui').style.display = 'flex';
+        const avgOffset = results.reduce((s, r) => s + r.offset, 0) / results.length;
+        const avgTime = results.reduce((s, r) => s + r.time, 0) / results.length;
+        document.getElementById('avg-offset').innerText = avgOffset.toFixed(1) + ' px';
+        document.getElementById('avg-time').innerText = avgTime.toFixed(0) + ' ms';
+        draw();
+    }
+
+    function draw() {
+        const canvas = document.getElementById('result-canvas');
+        const ctx = canvas.getContext('2d');
+        const dpr = window.devicePixelRatio || 1;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        ctx.scale(dpr, dpr);
+
+        // 1. 背景网格
+        ctx.strokeStyle = '#eee';
+        for(let i=0; i<w; i+=50) { ctx.moveTo(i,0); ctx.lineTo(i,h); }
+        for(let j=0; j<h; j+=50) { ctx.moveTo(0,j); ctx.lineTo(w,j); }
+        ctx.stroke();
+
+        results.forEach(r => {
+            // 根据偏差大小决定颜色：0-15px绿色, 15-30px橙色, >30px红色
+            let color = '#34C759'; // Green
+            if(r.offset > 15) color = '#FF9500'; // Orange
+            if(r.offset > 30) color = '#FF3B30'; // Red
+
+            // 连线
+            ctx.beginPath();
+            ctx.moveTo(r.tx, r.ty);
+            ctx.lineTo(r.px, r.py);
+            ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // 目标中心点
+            ctx.beginPath();
+            ctx.arc(r.tx, r.ty, 6, 0, Math.PI*2);
+            ctx.fillStyle = '#007AFF';
+            ctx.fill();
+
+            // 实际触点
+            ctx.beginPath();
+            ctx.arc(r.px, r.py, 4, 0, Math.PI*2);
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        });
+    }
+
+    function copyData() {
+        navigator.clipboard.writeText(JSON.stringify(results)).then(() => alert('数据已复制'));
+    }
+
+    createTarget();
+</script>
+</body>
+</html>
