@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>单手点击精确度测试 + 可视化分析</title>
+    <style>
+        body, html { 
+            margin: 0; padding: 0; width: 100%; height: 100%; 
+            overflow: hidden; background-color: #f0f2f5; font-family: sans-serif;
+        }
+        #test-area { position: relative; width: 100vw; height: 100vh; }
+        .target {
+            position: absolute;
+            width: 44px; height: 44px;
+            background-color: #007AFF;
+            border-radius: 8px;
+            display: flex; align-items: center; justify-content: center;
+            color: white; font-weight: bold; font-size: 12px;
+            touch-action: none; z-index: 10;
+        }
+        #info {
+            position: fixed; top: 10px; left: 10px;
+            background: rgba(0,0,0,0.6); color: white;
+            padding: 8px; border-radius: 4px; font-size: 12px; pointer-events: none; z-index: 20;
+        }
+        /* 结果展示层 */
+        #done-ui {
+            display: none; position: fixed; inset: 0;
+            background: #fff; flex-direction: column;
+            align-items: center; padding: 20px; overflow-y: auto; z-index: 30;
+        }
+        #result-canvas {
+            border: 1px solid #ccc;
+            background: #fafafa;
+            margin-top: 10px;
+            max-width: 90%;
+            height: auto;
+        }
+        .controls { margin: 15px 0; display: flex; gap: 10px; }
+        button {
+            padding: 10px 15px; background: #007AFF; color: white;
+            border: none; border-radius: 5px; font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<div id="info">进度: <span id="progress">0</span> / 30</div>
+<div id="test-area"></div>
+
+<div id="done-ui">
+    <h3>测试完成！点击可视化分析</h3>
+    <canvas id="result-canvas"></canvas>
+    <div class="controls">
+        <button onclick="copyData()">复制数据</button>
+        <button onclick="location.reload()" style="background:#666;">重新测试</button>
+    </div>
+    <p style="font-size: 12px; color: #666;">蓝圈：目标 | 红点：实测 | 线条：偏差</p>
+</div>
+
+<script>
+    const totalTrials = 30;
+    let currentTrial = 0;
+    let startTime;
+    let results = [];
+
+    const testArea = document.getElementById('test-area');
+    const progressEl = document.getElementById('progress');
+
+    function createTarget() {
+        if (currentTrial >= totalTrials) {
+            finishTest();
+            return;
+        }
+
+        const target = document.createElement('div');
+        target.className = 'target';
+        target.innerText = '点击';
+
+        const maxX = window.innerWidth - 44;
+        const maxY = window.innerHeight - 44;
+        const randomX = Math.random() * maxX;
+        const randomY = Math.random() * maxY;
+
+        target.style.left = randomX + 'px';
+        target.style.top = randomY + 'px';
+
+        startTime = performance.now();
+        
+        target.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const endTime = performance.now();
+            const touch = e.touches[0];
+            
+            // 存储坐标（像素值和百分比）
+            const data = {
+                tX: randomX + 22,
+                tY: randomY + 22,
+                pX: touch.clientX,
+                pY: touch.clientY,
+                time: (endTime - startTime).toFixed(2)
+            };
+
+            results.push(data);
+            testArea.removeChild(target);
+            currentTrial++;
+            progressEl.innerText = currentTrial;
+            
+            setTimeout(createTarget, 300);
+        });
+
+        testArea.appendChild(target);
+    }
+
+    function finishTest() {
+        document.getElementById('done-ui').style.display = 'flex';
+        drawHeatmap();
+    }
+
+    function drawHeatmap() {
+        const canvas = document.getElementById('result-canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // 设置画布分辨率为屏幕实际像素
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = window.innerWidth * 0.8 * dpr;
+        canvas.height = window.innerHeight * 0.8 * dpr;
+        ctx.scale(dpr * 0.8, dpr * 0.8);
+
+        // 绘制背景
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+        results.forEach(res => {
+            // 1. 绘制偏差连线
+            ctx.beginPath();
+            ctx.moveTo(res.tX, res.tY);
+            ctx.lineTo(res.pX, res.pY);
+            ctx.strokeStyle = "rgba(0,0,0,0.2)";
+            ctx.stroke();
+
+            // 2. 绘制目标点 (蓝圈)
+            ctx.beginPath();
+            ctx.arc(res.tX, res.tY, 10, 0, Math.PI * 2);
+            ctx.strokeStyle = "#007AFF";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 3. 绘制点击点 (红点)
+            ctx.beginPath();
+            ctx.arc(res.pX, res.pY, 4, 0, Math.PI * 2);
+            ctx.fillStyle = "#FF3B30";
+            ctx.fill();
+        });
+    }
+
+    function copyData() {
+        const text = JSON.stringify(results, null, 2);
+        navigator.clipboard.writeText(text).then(() => alert('数据已复制'));
+    }
+
+    createTarget();
+</script>
+</body>
+</html>
